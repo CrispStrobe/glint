@@ -28,7 +28,7 @@ static void usage(const char* prog) {
         "  -m MODE      mono|stereo|joint (encode channel mode)\n"
         "  -q QUAL      speed|normal|best (MP3/AAC encode effort)\n"
         "  -r R:C:B     treat raw input as PCM (e.g. 44100:2:16)\n"
-        "  -p PATH      double|fixed signal path (build-dependent)\n"
+        "  -p PATH      double|fixed MP3 signal path (build-dependent)\n"
         "  -j N         encoder worker threads\n"
         "  --rate HZ    resample to HZ before encoding\n"
         "  --bits N     WAV/raw output bit depth: 8|16|24|32 (default 16)\n"
@@ -98,7 +98,17 @@ int main(int argc, char** argv) {
         else if (output.empty()) output = a;
         else { usage(argv[0]); return 1; }
     }
-    (void)path_str;
+    glint_path path = GLINT_PATH_DEFAULT;
+    if (path_str) {
+        if (!std::strcmp(path_str, "double")) path = GLINT_PATH_DOUBLE;
+        else if (!std::strcmp(path_str, "fixed")) path = GLINT_PATH_FIXED;
+        else {
+            std::fprintf(stderr,
+                "Error: unknown MP3 signal path '%s' (expected double or fixed)\n",
+                path_str);
+            return 1;
+        }
+    }
     if (input.empty() || (output.empty() && !do_info)) {
         usage(argv[0]);
         return 1;
@@ -208,7 +218,7 @@ int main(int argc, char** argv) {
         outbytes.erase(outbytes.begin(), outbytes.begin() + 44);
         break;
     case Fmt::Mp3:
-        outbytes = encode_mp3(audio, bitrate, vbr_q, mode, quality);
+        outbytes = encode_mp3(audio, bitrate, vbr_q, mode, quality, path);
         break;
     case Fmt::Aac:
         outbytes = encode_aac(audio, bitrate, vbr_q, mono, quality);

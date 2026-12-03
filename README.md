@@ -353,6 +353,11 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
+The optional Python decode gates require NumPy and FFmpeg. The all-rate MP3
+interop gate also requires the LAME and mpg123 shared libraries for independent
+fixtures and PCM comparisons (`libmp3lame-dev libmpg123-dev` on Debian/Ubuntu,
+or `brew install lame mpg123` on macOS). These are test dependencies only.
+
 | Build mode | Flag | Notes |
 |---|---|---|
 | `double` (default) | — | full quality, desktop |

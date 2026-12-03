@@ -105,6 +105,19 @@ def main():
         check("44100 Hz" in info and "2 ch" in info and r.returncode == 0,
               "--info reports rate/channels")
 
+        # Both advertised MP3 paths are accepted; the rate gate additionally
+        # checks real block metadata to distinguish them in a both-path build.
+        for path in ("double", "fixed"):
+            enc = os.path.join(tmp, f"path_{path}.mp3")
+            r = run([cli, "-p", path, "-b", "128", "-q", "normal", wav, enc])
+            check(r.returncode == 0 and os.path.isfile(enc) and
+                  os.path.getsize(enc) > 1000, f"-p {path} encodes MP3")
+
+        bad_path_output = os.path.join(tmp, "bad_path.mp3")
+        r = run([cli, "-p", "unknown", wav, bad_path_output])
+        check(r.returncode != 0 and b"unknown MP3 signal path" in r.stderr and
+              not os.path.exists(bad_path_output), "unknown -p path is rejected")
+
         # A 48 kHz twin so the Opus round-trip (Opus is 48 kHz only)
         # compares like-for-like without a resampling-rate mismatch.
         wav48 = os.path.join(tmp, "in48.wav")

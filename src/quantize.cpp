@@ -206,15 +206,15 @@ static const ShortWindowMap* get_short_window_map(int sr_index) {
     // rebuilding on a rate switch is a one-time cost.
     static ShortWindowMap maps[1];
     static int slot_sr = -1;
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     bool need = (slot_sr != sr_index);
     int slot = 0;
     slot_sr = sr_index;
     if (need) {
 #else
-    static ShortWindowMap maps[6];
-    static bool init[6] = {};
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    static ShortWindowMap maps[tables::kSampleRateCount];
+    static bool init[tables::kSampleRateCount] = {};
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     int slot = sr_index;
     if (!init[sr_index]) {
 #endif
@@ -574,22 +574,21 @@ static const BandMaskModel* get_mask_model(int sr_index) {
 #ifdef GLINT_SMALL_BUFFERS
     static BandMaskModel models[1];
     static int slot_sr = -1;
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     bool need = (slot_sr != sr_index);
     int slot = 0;
     slot_sr = sr_index;
     if (need) {
         BandMaskModel& m = models[slot];
 #else
-    static BandMaskModel models[6];
-    static bool init[6] = {};
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    static BandMaskModel models[tables::kSampleRateCount];
+    static bool init[tables::kSampleRateCount] = {};
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     int slot = sr_index;
     if (!init[sr_index]) {
         BandMaskModel& m = models[sr_index];
 #endif
-        static const int rates[6] = { 44100, 48000, 32000, 22050, 24000, 16000 };
-        double srate = rates[sr_index];
+        double srate = tables::sample_rate_from_unified(sr_index);
         const int* sfb = tables::get_sfb_long_by_unified(sr_index);
         double z[21];
         for (int b = 0; b < 21; b++) {
@@ -664,22 +663,21 @@ static const ShortMaskModel* get_short_mask_model(int sr_index) {
 #ifdef GLINT_SMALL_BUFFERS
     static ShortMaskModel models[1];
     static int slot_sr = -1;
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     bool need = (slot_sr != sr_index);
     int slot = 0;
     slot_sr = sr_index;
     if (need) {
         ShortMaskModel& m = models[slot];
 #else
-    static ShortMaskModel models[6];
-    static bool init[6] = {};
-    if (sr_index < 0 || sr_index > 5) sr_index = 0;
+    static ShortMaskModel models[tables::kSampleRateCount];
+    static bool init[tables::kSampleRateCount] = {};
+    if (sr_index < 0 || sr_index >= tables::kSampleRateCount) sr_index = 0;
     int slot = sr_index;
     if (!init[sr_index]) {
         ShortMaskModel& m = models[sr_index];
 #endif
-        static const int rates[6] = { 44100, 48000, 32000, 22050, 24000, 16000 };
-        double srate = rates[sr_index];
+        double srate = tables::sample_rate_from_unified(sr_index);
         const int* sfb = tables::get_sfb_short_by_unified(sr_index);
         double z[13];
         for (int b = 0; b < 13; b++) {

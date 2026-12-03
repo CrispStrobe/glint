@@ -82,6 +82,29 @@ static constexpr std::array<int, 3> kSampleRates_M2 = { 22050, 24000, 16000 };
 // MPEG-2.5 sample rates: 11025 Hz -> 0, 12000 Hz -> 1, 8000 Hz -> 2
 static constexpr std::array<int, 3> kSampleRates_M25 = { 11025, 12000, 8000 };
 
+static constexpr int kSampleRateCount = 9;
+static constexpr std::array<int, kSampleRateCount> kUnifiedSampleRates = {
+    44100, 48000, 32000, 22050, 24000, 16000, 11025, 12000, 8000
+};
+
+inline constexpr int sample_rate_from_unified(int sr_index) {
+    return kUnifiedSampleRates[sr_index];
+}
+
+// Mixed blocks still have only two long hybrid subbands at every rate.
+// This is the scalefactor/coded-order prefix, which is wider at 8 kHz.
+inline constexpr int get_mixed_block_scalefactor_lines(int sr_index) {
+    return sample_rate_from_unified(sr_index) == 8000 ? 72 : 36;
+}
+
+// Switched blocks encode an implicit Huffman region boundary, in spectral
+// lines. The 8 kHz extension doubles both the short and start/stop boundaries.
+inline constexpr int get_switched_region0_end(int sr_index, int block_type) {
+    if (block_type == 2) return get_mixed_block_scalefactor_lines(sr_index);
+    if (sr_index < 3) return 36;
+    return sample_rate_from_unified(sr_index) == 8000 ? 108 : 54;
+}
+
 inline constexpr int samplerate_to_index(int sr) {
     // MPEG-1
     if (sr == 44100) return 0;
@@ -232,9 +255,9 @@ static constexpr int sfb_long_table[3][kSfbLongCount] = {
 };
 
 // ---------------------------------------------------------------------------
-// 5b. Scalefactor band boundaries for long blocks - MPEG-II (and MPEG-2.5)
+// 5b. Scalefactor band boundaries for long blocks - MPEG-2
 //     Index 0 = 22050 Hz, 1 = 24000 Hz, 2 = 16000 Hz
-//     From ISO 13818-3. MPEG-2.5 reuses MPEG-II tables.
+//     From ISO 13818-3. MPEG-2.5 has separate lookups below.
 // ---------------------------------------------------------------------------
 
 static constexpr int sfb_long_table_m2[3][kSfbLongCount] = {
@@ -246,18 +269,28 @@ static constexpr int sfb_long_table_m2[3][kSfbLongCount] = {
     { 0, 6, 12, 18, 24, 30, 36, 44, 54, 66, 80, 96, 116, 140, 168, 200, 238, 284, 336, 396, 464, 522, 576 },
 };
 
+// MPEG-2.5 long bands at 11.025/12 kHz share the 16 kHz boundaries;
+// 8 kHz has wider lower bands and five two-line bands at the upper end.
+static constexpr int sfb_long_table_m25[3][kSfbLongCount] = {
+    { 0, 6, 12, 18, 24, 30, 36, 44, 54, 66, 80, 96, 116, 140, 168, 200, 238, 284, 336, 396, 464, 522, 576 },
+    { 0, 6, 12, 18, 24, 30, 36, 44, 54, 66, 80, 96, 116, 140, 168, 200, 238, 284, 336, 396, 464, 522, 576 },
+    { 0, 12, 24, 36, 48, 60, 72, 88, 108, 132, 160, 192, 232, 280, 336, 400, 476, 566, 568, 570, 572, 574, 576 },
+};
+
 // Unified scalefactor band lookup.
 // For MPEG-1: sr_index 0-2 maps to sfb_long_table[0-2]
-// For MPEG-2/2.5: sr_index 3-5 maps to sfb_long_table_m2[0-2]
+// For MPEG-2: sr_index 3-5 maps to sfb_long_table_m2[0-2]
+// For MPEG-2.5: sr_index 6-8 maps to sfb_long_table_m25[0-2]
 // Use make_unified_sr_index() to get the unified index.
 inline int make_unified_sr_index(int mpeg_version, int sr_index) {
     if (mpeg_version == 1) return sr_index;
-    return sr_index + 3;
+    return sr_index + (mpeg_version == 0 ? 3 : 6);
 }
 
 inline const int* get_sfb_long_by_unified(int unified_sr_index) {
     if (unified_sr_index < 3) return sfb_long_table[unified_sr_index];
-    return sfb_long_table_m2[unified_sr_index - 3];
+    if (unified_sr_index < 6) return sfb_long_table_m2[unified_sr_index - 3];
+    return sfb_long_table_m25[unified_sr_index - 6];
 }
 
 // Short block scalefactor band boundaries
@@ -290,9 +323,18 @@ static constexpr int sfb_short_table_m2[3][kSfbShortCount] = {
     { 0, 4, 8, 12, 18, 26, 36, 48, 62, 80, 104, 134, 174, 192 },
 };
 
+// All MPEG-2.5 rates need an explicit lookup: even 11.025/12 kHz use
+// the 16 kHz short bands, rather than their corresponding MPEG-2 row.
+static constexpr int sfb_short_table_m25[3][kSfbShortCount] = {
+    { 0, 4, 8, 12, 18, 26, 36, 48, 62, 80, 104, 134, 174, 192 },
+    { 0, 4, 8, 12, 18, 26, 36, 48, 62, 80, 104, 134, 174, 192 },
+    { 0, 8, 16, 24, 36, 52, 72, 96, 124, 160, 162, 164, 166, 192 },
+};
+
 inline const int* get_sfb_short_by_unified(int unified_sr_index) {
     if (unified_sr_index < 3) return sfb_short_table[unified_sr_index];
-    return sfb_short_table_m2[unified_sr_index - 3];
+    if (unified_sr_index < 6) return sfb_short_table_m2[unified_sr_index - 3];
+    return sfb_short_table_m25[unified_sr_index - 6];
 }
 
 // ---------------------------------------------------------------------------

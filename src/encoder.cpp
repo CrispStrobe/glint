@@ -544,7 +544,7 @@ static int build_xing_frame(const glint_context* enc, uint8_t* out,
     std::memset(out, 0, size);
     int br_index = (enc->mpeg_version == 1) ? tables::bitrate_to_index(64)
                                             : tables::bitrate_to_index_m2(64);
-    int hdr_sr = (enc->sr_index < 3) ? enc->sr_index : enc->sr_index - 3;
+    int hdr_sr = enc->sr_index % 3;
     int ver_bits = (enc->mpeg_version == 1) ? 0x3
                  : (enc->mpeg_version == 0) ? 0x2 : 0x0;
     out[0] = 0xFF;
@@ -686,7 +686,7 @@ static const uint8_t* finish_frame(glint_t enc, GranuleInfo granule_info[2][2],
 
     // Write frame header (the header needs the 2-bit sample rate index)
     int channel_mode = mode_to_mpeg(enc->config.mode);
-    int hdr_sr_index = (enc->sr_index < 3) ? enc->sr_index : (enc->sr_index - 3);
+    int hdr_sr_index = enc->sr_index % 3;
     enc->frame_asm.reset();
     int hdr_br_index = enc->br_index;
     int hdr_padding = enc->padding;
