@@ -1222,6 +1222,150 @@ static void test_mp3_non_finite_input() {
     }
 }
 
+static void test_mp3_sample_rate_bands() {
+    std::printf("[mp3] all sample-rate band layouts...\n");
+    const int rates[] = {44100, 48000, 32000, 22050, 24000, 16000,
+                         11025, 12000, 8000};
+    for (int i = 0; i < 9; i++) {
+        const int version = i < 3 ? 1 : (i < 6 ? 0 : -1);
+        const int index = glint::tables::make_unified_sr_index(version, i % 3);
+        CHECK(index == i, "each MPEG version has a distinct band index");
+        CHECK(glint::tables::sample_rate_from_unified(index) == rates[i],
+              "band index preserves the actual sample rate");
+        const int* l = glint::tables::get_sfb_long_by_unified(index);
+        const int* s = glint::tables::get_sfb_short_by_unified(index);
+        CHECK(l[0] == 0 && l[22] == 576, "long bands cover one granule");
+        CHECK(s[0] == 0 && s[13] == 192, "short bands cover one window");
+        for (int b = 0; b < 22; b++)
+            CHECK(l[b] < l[b + 1], "long band boundaries increase");
+        for (int b = 0; b < 13; b++)
+            CHECK(s[b] < s[b + 1], "short band boundaries increase");
+    }
+    CHECK(glint::tables::get_sfb_long_by_unified(4)[18] == 332,
+          "24 kHz retains the 332-line boundary used by LAME and mpg123");
+    for (int index : {6, 7}) {
+        const int* l = glint::tables::get_sfb_long_by_unified(index);
+        const int* s = glint::tables::get_sfb_short_by_unified(index);
+        CHECK(l[18] == 336, "11.025/12 kHz use the LSF 336-line boundary");
+        CHECK(s[9] == 80 && s[11] == 134,
+              "11.025/12 kHz use the 16 kHz short-band layout");
+    }
+    const int* l8 = glint::tables::get_sfb_long_by_unified(8);
+    const int* s8 = glint::tables::get_sfb_short_by_unified(8);
+    CHECK(l8[6] == 72 && l8[17] == 566,
+          "8 kHz has its own wider low-frequency long bands");
+    CHECK(s8[3] == 24 && s8[9] == 160 && s8[12] == 166,
+          "8 kHz has its own short-band layout");
+}
+
+// Handwritten LSF mono frame, independent of the Glint encoder and its band
+// selection. All scalefactors are zero and just one positive coefficient is
+// nonzero. Huffman table 1 codes zero pairs as '1' and (1,0) as '01' + sign 0.
+static std::vector<uint8_t> make_lsf_spectral_frame(int rate, int line,
+                                                  int block_type, bool mixed,
+                                                  int second_table = 0) {
+    const bool mpeg2 = rate >= 16000;
+    const int rate_index = glint::tables::samplerate_to_index(rate);
+    std::vector<uint8_t> frame(72 * 16000 / rate, 0);
+    frame[0] = 0xFF;
+    frame[1] = mpeg2 ? 0xF3 : 0xE3;
+    frame[2] = static_cast<uint8_t>((2 << 4) | (rate_index << 2));
+    frame[3] = 0xC0;  // mono
+    glint::BitstreamWriter side;
+    side.write_bits(0, 8);  // main_data_begin: no reservoir dependency
+    side.write_bits(0, 1);  // private
+    side.write_bits(line / 2 + 3, 12);
+    side.write_bits(line / 2 + 1, 9);  // big_values pairs
+    side.write_bits(210, 8);  // unit global gain
+    side.write_bits(0, 9);  // scalefac_compress: no scalefactor bits
+    side.write_bits(block_type != 0, 1);
+    if (block_type) {
+        side.write_bits(block_type, 2);
+        side.write_bits(mixed, 1);
+        side.write_bits(1, 5);
+        side.write_bits(second_table, 5);
+        side.write_bits(0, 9);  // subblock gains
+    } else {
+        side.write_bits(1, 5);
+        side.write_bits(1, 5);
+        side.write_bits(1, 5);
+        side.write_bits(7, 4);  // first region includes the chosen coefficient
+        side.write_bits(0, 3);
+    }
+    side.write_bits(0, 1);  // scalefac_scale
+    side.write_bits(0, 1);  // count1table_select
+    side.flush();
+    CHECK(side.byte_count() == 9, "synthetic LSF side information is nine bytes");
+    std::memcpy(frame.data() + 4, side.data(), 9);
+    glint::BitstreamWriter main;
+    for (int pair = 0; pair < line / 2; pair++) main.write_bits(1, 1);
+    main.write_bits(2, 3);  // '010': positive (1,0)
+    main.flush();
+    std::memcpy(frame.data() + 13, main.data(), main.byte_count());
+    return frame;
+}
+
+static void check_lsf_frame_equivalence(const std::vector<uint8_t>& a,
+                                       const std::vector<uint8_t>& b,
+                                       const char* message) {
+    glint_mp3_dec_t da = glint_mp3_dec_create();
+    glint_mp3_dec_t db = glint_mp3_dec_create();
+    CHECK(da != nullptr && db != nullptr, "synthetic frame decoders created");
+    double energy = 0, max_error = 0;
+    // Repetition also checks overlap/alias state after the first frame.
+    for (int f = 0; f < 3; f++) {
+        float pa[576] = {}, pb[576] = {};
+        glint_dec_frame_info ia{}, ib{};
+        const int na = glint_mp3_decode(da, a.data(), (int)a.size(), pa, &ia);
+        const int nb = glint_mp3_decode(db, b.data(), (int)b.size(), pb, &ib);
+        CHECK(na == 576 && nb == 576, "synthetic LSF frames decode completely");
+        for (int i = 0; i < 576; i++) {
+            energy += static_cast<double>(pb[i]) * pb[i];
+            max_error = std::max(max_error, std::fabs((double)pa[i] - pb[i]));
+        }
+    }
+    CHECK(energy > 1e-12, "spectral regression has nonzero decoded energy");
+    CHECK(max_error < 1e-7, message);
+    glint_mp3_dec_destroy(da);
+    glint_mp3_dec_destroy(db);
+}
+
+static void test_mp3_lsf_mixed_blocks() {
+    std::printf("[mp3] synthetic LSF mixed long prefixes...\n");
+    for (int rate : {22050, 24000, 16000, 11025, 12000, 8000}) {
+        // The coefficient is in the last long subband, away from the long/
+        // short alias boundary. All short subbands are zero, so a correct
+        // mixed-block transform must equal the all-long control exactly.
+        const int line = 18;
+        const auto mixed = make_lsf_spectral_frame(rate, line, 2, true);
+        const auto all_long = make_lsf_spectral_frame(rate, line, 0, false);
+        check_lsf_frame_equivalence(mixed, all_long,
+                                   "mixed prefix matches the equivalent long transform");
+    }
+    // At 8 kHz the long-scalefactor coding region extends to line 72, but
+    // only the first two hybrid subbands use long transforms. Mixed line 54
+    // is therefore short-transformed without reorder. In a pure short block,
+    // coded line 50 maps to the same hybrid line 54 (band 2, window 0).
+    const auto mixed = make_lsf_spectral_frame(8000, 54, 2, true);
+    const auto short_control = make_lsf_spectral_frame(8000, 50, 2, false);
+    check_lsf_frame_equivalence(mixed, short_control,
+                               "8 kHz mixed coding prefix retains short hybrid transforms");
+}
+
+static void test_mp3_8khz_switched_regions() {
+    std::printf("[mp3] synthetic 8 kHz switched Huffman regions...\n");
+    for (int block : {1, 2, 3}) {
+        const int line = block == 2 ? 54 : 90;
+        // Both streams use table 1 up to the implicit 72/108-line boundary.
+        // The second table cannot matter while every coefficient is below
+        // that boundary; selecting it too early changes the decoded PCM.
+        const auto first_region_only = make_lsf_spectral_frame(8000, line, block, false, 0);
+        const auto same_table_both = make_lsf_spectral_frame(8000, line, block, false, 1);
+        check_lsf_frame_equivalence(first_region_only, same_table_both,
+                                   "8 kHz switched region uses the full first codebook");
+    }
+}
+
 static void test_mp3_decoder_api() {
     std::printf("[mp3 decoder API] encode -> decode roundtrip...\n");
     const int sr = 44100, spf_hint = 1152, nframes = 40, ch = 2;
@@ -1599,6 +1743,9 @@ int main() {
     test_mp3_take_length();
     test_mp3_cbr_tag_present();
     test_mp3_non_finite_input();
+    test_mp3_sample_rate_bands();
+    test_mp3_lsf_mixed_blocks();
+    test_mp3_8khz_switched_regions();
     test_mp3_decoder_api();
     test_aac_decoder_api();
 

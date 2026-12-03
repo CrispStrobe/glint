@@ -251,7 +251,8 @@ inline Audio to_rate(const Audio& a, int sr) {
 
 // ---- encode ----
 inline std::vector<uint8_t> encode_mp3(const Audio& a, int bitrate,
-                                       int vbr_q, int mode, int quality) {
+                                       int vbr_q, int mode, int quality,
+                                       glint_path path = GLINT_PATH_DEFAULT) {
     std::vector<uint8_t> out;
     glint_config cfg;
     std::memset(&cfg, 0, sizeof(cfg));
@@ -261,6 +262,7 @@ inline std::vector<uint8_t> encode_mp3(const Audio& a, int bitrate,
                          : (a.ch == 1 ? GLINT_MONO : GLINT_JOINT);
     cfg.bitrate = bitrate;
     cfg.quality = (glint_quality)quality;
+    cfg.path = path;
     if (vbr_q >= 0) {
         cfg.vbr = GLINT_VBR_ON;
         cfg.vbr_quality = vbr_q;

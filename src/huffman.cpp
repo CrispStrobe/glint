@@ -499,15 +499,11 @@ HuffRegions huffman_determine_regions_short_from_bounds(const int16_t* ix,
     if (r.count1 < 0) r.count1 = 0;
     r.rzero = rzero;
 
-    // With window_switching_flag=1 the decoder hardwires the region split:
-    // region0_end = 36 for SHORT granules (block_type 2) at every rate, but
-    // 54 for LSF START/STOP granules (block_type 1/3 at MPEG-2 rates) — see
-    // e.g. ffmpeg's init_short_region(). region1_end = big_values*2. We set
-    // region0_count so that sfb_long[region0_count+1] == boundary, which
-    // makes huffman_count_bits/huffman_encode compute the same boundaries.
-    // MPEG-1: sfb_long[8]=36 (r0c 7). MPEG-2: sfb_long_m2[6]=36 (r0c 5),
-    // sfb_long_m2[8]=54 (r0c 7).
-    const int boundary = (block_type != 2 && sr_index >= 3) ? 54 : 36;
+    // Switched granules carry an implicit region split rather than region
+    // counts. At 8 kHz the short/start-stop boundaries are 72/108 lines,
+    // instead of 36/54 at the other LSF rates. Store the matching long-band
+    // index so table selection, bit counting and encoding use the same split.
+    const int boundary = tables::get_switched_region0_end(sr_index, block_type);
     const int* sfb_long = tables::get_sfb_long_by_unified(sr_index);
     int r0c = 7;  // default for MPEG-1
     for (int b = 0; b < 21; b++) {

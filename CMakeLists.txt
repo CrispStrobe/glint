@@ -166,6 +166,29 @@ if(Python3_FOUND)
                  COMMAND ${Python3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_mp3_decoder.py
                          $<TARGET_FILE:glint_cli>)
+        # Foreign LAME streams and independently constructed switched/mixed
+        # frames catch shared encoder/decoder band-table mistakes. mpg123 is
+        # the 24 kHz oracle because older FFmpeg releases use a different
+        # long-band boundary there. The gate requires both runtime libraries.
+        add_executable(mp3_dec_test_cli tools/mp3_dec_cli.cpp)
+        target_link_libraries(mp3_dec_test_cli PRIVATE glint_static)
+        target_include_directories(mp3_dec_test_cli PRIVATE src)
+        set(GLINT_MP3_RATE_TEST_ARGS)
+        if(GLINT_MODE STREQUAL "fixed")
+            list(APPEND GLINT_MP3_RATE_TEST_ARGS --fixed)
+        endif()
+        add_test(NAME mp3_sample_rate_interop
+                 COMMAND ${Python3_EXECUTABLE}
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_mp3_sample_rates.py
+                         $<TARGET_FILE:glint_cli> --decoder $<TARGET_FILE:mp3_dec_test_cli>
+                         ${GLINT_MP3_RATE_TEST_ARGS})
+        if(GLINT_MODE STREQUAL "both")
+            add_test(NAME mp3_sample_rate_interop_fixed
+                     COMMAND ${Python3_EXECUTABLE}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_mp3_sample_rates.py
+                             $<TARGET_FILE:glint_cli> --decoder $<TARGET_FILE:mp3_dec_test_cli>
+                             --section encoder --fixed)
+        endif()
         # MP3 GAPLESS gate: the whole-file decode ABI must honour the
         # Xing/Info LAME tag — sample-exact with ffmpeg, no alignment search.
         add_test(NAME mp3_gapless_vs_ffmpeg
