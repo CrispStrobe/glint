@@ -104,6 +104,13 @@ def load_library(path: Optional[str] = None):
     return lib
 
 
+def has_aac(lib) -> bool:
+    """Whether *lib* contains the AAC codec (see GLINT_AAC in CMakeLists.txt)."""
+    if not hasattr(lib, "glint_has_aac"):
+        return hasattr(lib, "glint_aac_create")  # older than the option
+    return lib.glint_has_aac() != 0
+
+
 # ---------------------------------------------------------------------------
 # ctypes type aliases
 # ---------------------------------------------------------------------------
@@ -595,6 +602,8 @@ class AacEncoder(Encoder):
 
         if not hasattr(self._lib, "glint_aac_create"):
             raise GlintError("loaded libglint has no AAC support (< 0.8)")
+        if not has_aac(self._lib):
+            raise GlintError("loaded libglint was built without AAC (GLINT_AAC=OFF)")
 
         cfg = _GlintAacConfig(
             sample_rate=sample_rate,
