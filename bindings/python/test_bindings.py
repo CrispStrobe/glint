@@ -214,7 +214,7 @@ class TestAacEncoder(unittest.TestCase):
         if lib_path is None:
             raise unittest.SkipTest("libglint not found")
         lib = glint.load_library(cls.build)
-        if not hasattr(lib, "glint_aac_create"):
+        if not glint.has_aac(lib):
             raise unittest.SkipTest("libglint has no AAC support")
 
     def test_aac_stereo_roundtrip(self):
@@ -369,7 +369,7 @@ class TestBucketsAB(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             wav = os.path.join(d, "s.wav")
             self._sine_wav(wav, sr=44100, ch=2)
-            for ext in ("mp3", "aac"):
+            for ext in (("mp3", "aac") if glint.has_aac(self.lib) else ("mp3",)):
                 out = os.path.join(d, f"a.{ext}")
                 try:
                     glint.transcode_file(wav, out, bitrate=128)
@@ -432,6 +432,8 @@ class TestBucketsAB(unittest.TestCase):
                 data = bytes(out)
         pcm, sr, ch = glint.decode_bytes(data)
         self.assertEqual((sr, ch), (44100, 2))
+        if not glint.has_aac(self.lib):
+            return
         # AAC: VBR quality 2
         with glint.AacEncoder(sample_rate=44100, channels=2, bitrate=128,
                               vbr_quality=2, lib_path=self.build) as aac:
@@ -454,6 +456,8 @@ class TestBucketsAB(unittest.TestCase):
             pcm.extend([v] * ch)
         for codec, want_sr in [("mp3", 32000), ("aac", 32000),
                                ("opus", 48000)]:
+            if codec == "aac" and not glint.has_aac(self.lib):
+                continue
             data = glint.encode_audio(pcm, ch, sr, codec, bitrate=128)
             self.assertGreater(len(data), 1000, codec)
             out, dsr, dch = glint.decode_bytes(data)

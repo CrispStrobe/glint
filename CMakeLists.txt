@@ -31,6 +31,10 @@ endif()
 set(GLINT_MODE "double" CACHE STRING "Signal path: double, fixed, or both")
 set_property(CACHE GLINT_MODE PROPERTY STRINGS double fixed both)
 
+# Leave all AAC code and tables out of the library, for products that decode
+# AAC with the operating system's codec. The C ABI stays the same.
+option(GLINT_AAC "Build the AAC-LC encoder and decoder" ON)
+
 set(GLINT_SOURCES
     src/subband.cpp
     src/resample.cpp
@@ -42,11 +46,6 @@ set(GLINT_SOURCES
     src/psycho.cpp
     src/encoder.cpp
     src/env.cpp
-    src/aac_mdct.cpp
-    src/aac_coder.cpp
-    src/aac_psy.cpp
-    src/aac_tns.cpp
-    src/aac_encoder.cpp
     src/opus_ec.cpp
     src/opus_laplace.cpp
     src/opus_cwrs.cpp
@@ -58,7 +57,6 @@ set(GLINT_SOURCES
     src/opus_ms_decoder.cpp
     src/opus_c_api.cpp
     src/mp3_decoder.cpp
-    src/aac_decoder.cpp
     src/flac_decoder.cpp
     src/decoder_c_api.cpp
     src/decode_audio_c_api.cpp
@@ -84,6 +82,18 @@ set(GLINT_SOURCES
     src/opus_silk_resampler.cpp
     src/opus_silk_decoder.cpp
 )
+if(GLINT_AAC)
+    list(APPEND GLINT_SOURCES
+        src/aac_mdct.cpp
+        src/aac_coder.cpp
+        src/aac_psy.cpp
+        src/aac_tns.cpp
+        src/aac_encoder.cpp
+        src/aac_decoder.cpp
+    )
+else()
+    list(APPEND GLINT_SOURCES src/aac_disabled.cpp)
+endif()
 
 # Static library
 add_library(glint_static STATIC ${GLINT_SOURCES})
@@ -94,6 +104,11 @@ set_target_properties(glint_static PROPERTIES OUTPUT_NAME glint)
 add_library(glint_shared SHARED ${GLINT_SOURCES})
 target_include_directories(glint_shared PUBLIC include PRIVATE src)
 set_target_properties(glint_shared PROPERTIES OUTPUT_NAME glint)
+
+if(NOT GLINT_AAC)
+    target_compile_definitions(glint_static PUBLIC GLINT_NO_AAC)
+    target_compile_definitions(glint_shared PUBLIC GLINT_NO_AAC)
+endif()
 
 if(GLINT_MODE STREQUAL "fixed")
     target_compile_definitions(glint_static PUBLIC GLINT_FIXED_POINT GLINT_SMALL_BUFFERS GLINT_SMALL_POW34 GLINT_AAC_INT GLINT_MP3_INT)
@@ -144,6 +159,9 @@ if(Python3_FOUND)
              COMMAND ${Python3_EXECUTABLE}
                      ${CMAKE_CURRENT_SOURCE_DIR}/bindings/python/test_bindings.py
                      $<TARGET_FILE_DIR:glint_shared>)
+    # The module's own search would otherwise prefer an installed libglint.
+    set_tests_properties(python_bindings PROPERTIES
+             ENVIRONMENT "GLINT_LIB_PATH=$<TARGET_FILE:glint_shared>")
 
     execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy"
                     RESULT_VARIABLE GLINT_PY_NUMPY_RC
@@ -156,10 +174,12 @@ if(Python3_FOUND)
                          $<TARGET_FILE:glint_cli> --m2-only)
         # AAC wire-correctness gate: encode synthetic signal, decode with
         # ffmpeg, assert zero decoder errors + SNR floors.
-        add_test(NAME aac_decode_quality
-                 COMMAND ${Python3_EXECUTABLE}
-                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aac.py
-                         $<TARGET_FILE:glint_cli>)
+        if(GLINT_AAC)
+            add_test(NAME aac_decode_quality
+                     COMMAND ${Python3_EXECUTABLE}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aac.py
+                             $<TARGET_FILE:glint_cli>)
+        endif()
         # MP3 DECODER gate: decode glint- and LAME-encoded streams with
         # Mp3Decoder and ffmpeg, require ~130 dB agreement.
         add_test(NAME mp3_decoder_vs_ffmpeg
@@ -174,15 +194,18 @@ if(Python3_FOUND)
                          $<TARGET_FILE:glint_shared>)
         # AAC-LC DECODER gate: glint roundtrip by SNR + foreign (ffmpeg/
         # fdk/apple) PNS streams by spectral-envelope + energy.
-        add_test(NAME aac_decoder_vs_ffmpeg
-                 COMMAND ${Python3_EXECUTABLE}
-                         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_aac_decoder.py
-                         $<TARGET_FILE:glint_cli>)
+        if(GLINT_AAC)
+            add_test(NAME aac_decoder_vs_ffmpeg
+                     COMMAND ${Python3_EXECUTABLE}
+                             ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_aac_decoder.py
+                             $<TARGET_FILE:glint_cli>)
+        endif()
         # CLI gate: encode/decode/transcode/resample/gain/pipe end to end.
         add_test(NAME cli_features
                  COMMAND ${Python3_EXECUTABLE}
                          ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_cli.py
-                         $<TARGET_FILE:glint_cli>)
+                         $<TARGET_FILE:glint_cli> $<$<NOT:$<BOOL:${GLINT_AAC}>>:--no-aac>
+                 COMMAND_EXPAND_LISTS)
         # DECODER ROBUSTNESS gate: fuzz MP3/AAC under ASan+UBSan with
         # random / bit-flipped / truncated input — no crash, OOB or hang.
         add_test(NAME decoder_fuzz

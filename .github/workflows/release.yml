@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        platform:
           - os: ubuntu-latest
             name: linux-x86_64
             artifact: glint_cli
@@ -25,47 +25,51 @@ jobs:
           - os: windows-latest
             name: windows-x86_64
             artifact: glint_cli.exe
+        # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
+        variant: ['', '-noaac']
 
-    name: Desktop ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    name: Desktop ${{ matrix.platform.name }}${{ matrix.variant }}
+    runs-on: ${{ matrix.platform.os }}
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure & build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }}
           cmake --build build --config Release -j
 
       - name: Package
         shell: bash
         run: |
           mkdir -p dist
-          if [ -f build/Release/${{ matrix.artifact }} ]; then
-            cp build/Release/${{ matrix.artifact }} dist/
+          if [ -f build/Release/${{ matrix.platform.artifact }} ]; then
+            cp build/Release/${{ matrix.platform.artifact }} dist/
           else
-            cp build/${{ matrix.artifact }} dist/
+            cp build/${{ matrix.platform.artifact }} dist/
           fi
           cd dist
-          if [[ "${{ matrix.os }}" == windows* ]]; then
-            7z a ../glint-${{ matrix.name }}.zip *
+          if [[ "${{ matrix.platform.os }}" == windows* ]]; then
+            7z a ../glint-${{ matrix.platform.name }}${{ matrix.variant }}.zip *
           else
-            tar czf ../glint-${{ matrix.name }}.tar.gz *
+            tar czf ../glint-${{ matrix.platform.name }}${{ matrix.variant }}.tar.gz *
           fi
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: glint-${{ matrix.name }}
-          path: glint-${{ matrix.name }}.*
+          name: glint-${{ matrix.platform.name }}${{ matrix.variant }}
+          path: glint-${{ matrix.platform.name }}${{ matrix.variant }}.*
 
   android:
-    name: Android (${{ matrix.abi }})
+    name: Android (${{ matrix.abi }}${{ matrix.variant }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         abi: [arm64-v8a, armeabi-v7a, x86_64]
+        # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
+        variant: ['', '-noaac']
     steps:
       - uses: actions/checkout@v4
 
@@ -82,7 +86,8 @@ jobs:
             -DANDROID_ABI=${{ matrix.abi }} \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DGLINT_MODE=fixed
+            -DGLINT_MODE=fixed \
+            -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }}
           cmake --build build -j$(nproc)
 
       - name: Package
@@ -90,37 +95,40 @@ jobs:
           mkdir -p dist
           cp build/libglint.a build/libglint.so dist/ 2>/dev/null || cp build/libglint.a dist/
           cp include/glint/glint.h dist/
-          tar czf glint-android-${{ matrix.abi }}.tar.gz -C dist .
+          tar czf glint-android-${{ matrix.abi }}${{ matrix.variant }}.tar.gz -C dist .
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: glint-android-${{ matrix.abi }}
-          path: glint-android-${{ matrix.abi }}.tar.gz
+          name: glint-android-${{ matrix.abi }}${{ matrix.variant }}
+          path: glint-android-${{ matrix.abi }}${{ matrix.variant }}.tar.gz
 
   ios:
-    name: iOS (${{ matrix.sdk }})
+    name: iOS (${{ matrix.platform.sdk }}${{ matrix.variant }})
     runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
-        include:
+        platform:
           - sdk: iphoneos
             name: ios-device
           - sdk: iphonesimulator
             name: ios-simulator
+        # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
+        variant: ['', '-noaac']
     steps:
       - uses: actions/checkout@v4
 
       - name: Build
         run: |
-          SDK_PATH=$(xcrun --sdk ${{ matrix.sdk }} --show-sdk-path)
+          SDK_PATH=$(xcrun --sdk ${{ matrix.platform.sdk }} --show-sdk-path)
           cmake -B build \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DCMAKE_OSX_SYSROOT=$SDK_PATH \
             -DCMAKE_BUILD_TYPE=Release \
             -DGLINT_MODE=fixed \
+            -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }} \
             -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO
           cmake --build build --config Release -j
 
@@ -129,13 +137,13 @@ jobs:
           mkdir -p dist
           cp build/libglint.a dist/
           cp include/glint/glint.h dist/
-          tar czf glint-${{ matrix.name }}.tar.gz -C dist .
+          tar czf glint-${{ matrix.platform.name }}${{ matrix.variant }}.tar.gz -C dist .
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: glint-${{ matrix.name }}
-          path: glint-${{ matrix.name }}.tar.gz
+          name: glint-${{ matrix.platform.name }}${{ matrix.variant }}
+          path: glint-${{ matrix.platform.name }}${{ matrix.variant }}.tar.gz
 
   release:
     needs: [desktop, android, ios]

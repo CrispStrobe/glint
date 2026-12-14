@@ -359,6 +359,12 @@ ctest --test-dir build --output-on-failure
 | `fixed` | `-DGLINT_MODE=fixed` | small buffers + integer hot paths |
 | `both` | `-DGLINT_MODE=both` | runtime `-p` switch (MP3) |
 
+`-DGLINT_AAC=OFF` leaves out the AAC encoder, decoder and tables, for products
+that decode AAC with the operating system's codec. The C ABI is unchanged:
+`glint_has_aac()` returns 0, AAC encoders and decoders cannot be created, and the
+whole-file functions refuse AAC. Releases carry both builds; the archives
+without AAC end in `-noaac`.
+
 Cross-compilation (Android NDK, iOS, aarch64 Linux) as usual via CMake
 toolchain files with `-DGLINT_MODE=fixed`; see `.github/workflows/` for
 the exact invocations used in CI.

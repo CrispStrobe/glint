@@ -84,6 +84,8 @@ def roundtrip_snr(orig, dec, ch):
 
 
 def main():
+    # For a glint built with GLINT_AAC=OFF: checks that it refuses AAC.
+    no_aac = "--no-aac" in sys.argv
     cli = sys.argv[1] if len(sys.argv) > 1 else \
         os.path.join(REPO, "build", "glint_cli")
     fails = 0
@@ -116,6 +118,8 @@ def main():
                 ("mp3", "128", wav, orig, 25.0),
                 ("aac", "128", wav, orig, 25.0),
                 ("opus", "96", wav48, orig48, 20.0)]:
+            if fmt == "aac" and no_aac:
+                continue
             enc = os.path.join(tmp, f"a.{fmt}")
             r = run([cli, "-b", br, "-q", "normal", src, enc])
             check(r.returncode == 0 and os.path.getsize(enc) > 1000,
@@ -135,11 +139,15 @@ def main():
                   f"{fmt} round-trip SNR {snr:.1f} dB >= {floor}")
 
         # transcode mp3 -> aac and opus -> mp3
-        r = run([cli, "-b", "128", os.path.join(tmp, "a.mp3"),
-                 os.path.join(tmp, "x.aac")])
-        check(r.returncode == 0 and
-              os.path.getsize(os.path.join(tmp, "x.aac")) > 1000,
-              "transcode mp3 -> aac")
+        if no_aac:
+            r = run([cli, "-b", "128", wav, os.path.join(tmp, "x.aac")])
+            check(r.returncode != 0, "a build without AAC refuses to write it")
+        else:
+            r = run([cli, "-b", "128", os.path.join(tmp, "a.mp3"),
+                     os.path.join(tmp, "x.aac")])
+            check(r.returncode == 0 and
+                  os.path.getsize(os.path.join(tmp, "x.aac")) > 1000,
+                  "transcode mp3 -> aac")
         r = run([cli, "-b", "128", os.path.join(tmp, "a.opus"),
                  os.path.join(tmp, "x.mp3")])
         check(r.returncode == 0, "transcode opus -> mp3")

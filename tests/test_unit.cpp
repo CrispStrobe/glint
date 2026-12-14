@@ -380,6 +380,7 @@ static void test_float_vs_int16_encode() {
 // ---------------------------------------------------------------------------
 // AAC
 // ---------------------------------------------------------------------------
+#ifndef GLINT_NO_AAC
 #include "aac_mdct.hpp"
 #include "aac_coder.hpp"
 #include "aac_tables.hpp"
@@ -553,6 +554,7 @@ static void test_aac_api_smoke() {
     CHECK(total > 0.8 * nominal && total < 1.25 * nominal, "CBR average near target");
     glint_aac_destroy(enc);
 }
+#endif  // GLINT_NO_AAC
 
 // --- Opus range coder (PLAN § O0) ---
 #include "opus_ec.hpp"
@@ -1292,6 +1294,7 @@ static void test_mp3_decoder_api() {
     CHECK(ratio > 0.3 && ratio < 3.0, "mp3 roundtrip energy sane");
 }
 
+#ifndef GLINT_NO_AAC
 static void test_aac_decoder_api() {
     std::printf("[aac decoder API] encode -> decode roundtrip...\n");
     const int sr = 44100, ch = 2, nframes = 40;
@@ -1356,6 +1359,23 @@ static void test_aac_decoder_api() {
     CHECK(got > nframes * spf / 2, "aac decoded samples");
     CHECK(out_energy > 1.0, "aac roundtrip produced audible energy");
 }
+#else
+static void test_aac_absent() {
+    std::printf("[no AAC] every AAC entry point refuses...\n");
+    glint_aac_config cfg = {};
+    cfg.sample_rate = 44100;
+    cfg.num_channels = 2;
+    cfg.bitrate = 128;
+    CHECK(glint_has_aac() == 0, "reports that AAC is absent");
+    CHECK(glint_aac_create(&cfg) == nullptr, "no encoder");
+    CHECK(glint_aac_dec_create() == nullptr, "no decoder");
+    const uint8_t adts[16] = {0xff, 0xf1, 0x50, 0x80, 0x02, 0x1f, 0xfc};
+    CHECK(glint_aac_frame_info(adts, 16, nullptr) < 0, "no frame info");
+    int sr = 0, ch = 0, frames = 0;
+    CHECK(glint_decode_audio_ex(adts, 16, 0, 0, &sr, &ch, &frames) == nullptr,
+          "whole-file decode refuses AAC");
+}
+#endif  // GLINT_NO_AAC
 
 #include "vorbis_bits.hpp"
 #include "vorbis_decoder.hpp"
@@ -1585,10 +1605,12 @@ int main() {
     test_fixed_vs_double();
 #endif
 
+#ifndef GLINT_NO_AAC
     test_aac_mdct_vs_direct();
     test_aac_tables_sanity();
     test_aac_coder_count_matches_emission();
     test_aac_api_smoke();
+#endif
 
     test_opus_range_coder();
     test_opus_celt_prims();
@@ -1600,7 +1622,11 @@ int main() {
     test_mp3_cbr_tag_present();
     test_mp3_non_finite_input();
     test_mp3_decoder_api();
+#ifndef GLINT_NO_AAC
     test_aac_decoder_api();
+#else
+    test_aac_absent();
+#endif
 
     test_vorbis_bitreader();
     test_vorbis_id_header();

@@ -12,6 +12,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         mode: [double, fixed, both]
+        aac: ['ON']
+        include:
+          - os: ubuntu-latest
+            mode: double
+            aac: 'OFF'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +34,15 @@ jobs:
           pip3 install --break-system-packages numpy scipy || pip3 install numpy scipy
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DGLINT_MODE=${{ matrix.mode }}
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DGLINT_MODE=${{ matrix.mode }} -DGLINT_AAC=${{ matrix.aac }}
 
       - name: Build
         run: cmake --build build -j 4
+
+      - name: No AAC code in the library
+        if: matrix.aac == 'OFF'
+        run: |
+          ! nm -C build/libglint.so build/libglint.a | grep -E 'glint::aac'
 
       - name: Unit + decode tests (ctest)
         run: ctest --test-dir build --output-on-failure
