@@ -279,12 +279,16 @@ void Mp3Decoder::requantize(const GranuleInfo& g, int ch, int sr_unified) {
 
     if (g.window_switching && g.block_type == 2) {
         // Short (or mixed) blocks.
+        const int long_lines = g.mixed_block
+                                   ? tables::get_mixed_block_scalefactor_lines(sr_unified)
+                                   : 0;
         int i = 0;
         if (g.mixed_block) {
-            // First 36 lines are long bands 0..7 (MPEG-1; 6 for LSF is
-            // handled by the band table itself reaching 36 at band 8).
+            // Eight long scalefactor bands for MPEG-1, six for LSF.
+            // At 8 kHz those six bands cover 72 lines. This coding/reorder
+            // boundary does not change the two long hybrid subbands.
             int band = 0;
-            while (i < 36 && band < 21) {
+            while (i < long_lines && band < 21) {
                 int end = sfb_l[band + 1];
                 double m = global *
                            std::exp2(-sf_mult *
@@ -292,7 +296,7 @@ void Mp3Decoder::requantize(const GranuleInfo& g, int ch, int sr_unified) {
                                       (g.preflag
                                            ? tables::preemphasis[band]
                                            : 0)));
-                for (; i < end && i < 36; i++) {
+                for (; i < end && i < long_lines; i++) {
                     double v = pow43(ix_[ch][i]);
                     xr_[ch][i] = (ix_[ch][i] < 0 ? -v : v) * m;
                 }
@@ -301,7 +305,7 @@ void Mp3Decoder::requantize(const GranuleInfo& g, int ch, int sr_unified) {
         }
         // Short region: coded order is [sfb][window][line].
         int band = g.mixed_block ? 3 : 0;
-        i = g.mixed_block ? 36 : 0;
+        i = long_lines;
         for (; band < 13 && i < 576; band++) {
             int width = sfb_s[band + 1] - sfb_s[band];
             for (int w = 0; w < 3; w++) {
@@ -320,7 +324,7 @@ void Mp3Decoder::requantize(const GranuleInfo& g, int ch, int sr_unified) {
         // Reorder short-region lines from [sfb][window][line] to
         // [line-triplet] order the IMDCT consumes.
         double tmp[576];
-        int start = g.mixed_block ? 36 : 0;
+        int start = long_lines;
         std::memcpy(tmp, xr_[ch], sizeof(tmp));
         band = g.mixed_block ? 3 : 0;
         int src = start;
@@ -568,13 +572,8 @@ int Mp3Decoder::decode_frame(const uint8_t* data, int len, float* pcm,
     const int mode_ext = (data[3] >> 4) & 3;
     const int mode = (data[3] >> 6) & 3;
     const int crc = !(data[1] & 1);
-    // Unified sample-rate index for the encoder's band tables:
-    // MPEG-1 -> 0..2 (44.1/48/32), MPEG-2 -> 3..5, 2.5 -> also LSF rows.
-    int sr_unified;
-    {
-        static const int kMap1[3] = { 0, 1, 2 };
-        sr_unified = version == 3 ? kMap1[sr_idx] : 3 + sr_idx;
-    }
+    const int mpeg_version = version == 3 ? 1 : (version == 2 ? 0 : -1);
+    const int sr_unified = tables::make_unified_sr_index(mpeg_version, sr_idx);
 
     int side_len = mpeg1 ? (nch == 1 ? 17 : 32) : (nch == 1 ? 9 : 17);
     int header_len = 4 + (crc ? 2 : 0);
@@ -605,11 +604,9 @@ int Mp3Decoder::decode_frame(const uint8_t* data, int len, float* pcm,
                 g.table_select[2] = 0;
                 for (int w = 0; w < 3; w++)
                     g.subblock_gain[w] = static_cast<int>(sb.get(3));
-                // Implied regions (ISO): region0 ends at 36 for short,
-                // 54 for LSF start/stop, 36 for MPEG-1 start/stop.
-                g.region0_count =
-                    (!mpeg1 && g.block_type != 2) ? 54 : 36;  // in LINES
-                g.region1_count = 576;                        // in LINES
+                g.region0_count = tables::get_switched_region0_end(
+                    sr_unified, g.block_type);  // in spectral lines
+                g.region1_count = 576;
                 if (g.block_type == 0) return -2;  // invalid
             } else {
                 g.block_type = 0;
@@ -805,7 +802,7 @@ int Mp3Decoder::decode_frame(const uint8_t* data, int len, float* pcm,
             // Region boundaries in LINES.
             int reg_end[3];
             if (g.window_switching) {
-                reg_end[0] = g.region0_count;  // 36 or 54 (lines)
+                reg_end[0] = g.region0_count;  // implicit switched boundary
                 reg_end[1] = 576;
                 reg_end[2] = 576;
             } else {

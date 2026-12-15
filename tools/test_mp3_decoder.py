@@ -139,25 +139,20 @@ def snr_vs_ffmpeg(dec_bin, mp3, tmp):
     run(["ffmpeg", "-y", "-v", "error", "-i", mp3, "-f", "f32le", ref])
     fa = np.fromfile(ours, dtype=np.float32).astype(np.float64)
     fb = np.fromfile(ref, dtype=np.float32).astype(np.float64)
-    n = min(len(fa), len(fb))
-    # Skip warm-up frames and search a small alignment window: ffmpeg
-    # honors LAME gapless tags (encoder-delay trim) that a raw frame
-    # decoder cannot know about.
-    start = 4608 * 2
-    stop = min(n, start + 44100 * 4)
-    best = -1.0
-    seg = fa[start:stop]
-    for d in range(-3000, 3001, 2):
-        j0, j1 = start + d, stop + d
-        if j0 < 0 or j1 > n:
-            continue
-        ref_seg = fb[j0:j1]
-        den = float(np.dot(ref_seg, ref_seg))
-        if den <= 0:
-            continue
-        num = float(np.sum((seg - ref_seg) ** 2))
-        best = max(best, 10 * math.log10(den / max(num, 1e-30)))
-    return best, r.stdout.decode().strip()
+    # The metadata frame was removed above, so both raw decoders must
+    # produce the same samples from the first audio frame. Searching for
+    # a delay or discarding warm-up audio can hide decoder regressions.
+    if len(fa) != len(fb) or not len(fa):
+        raise ValueError(f"PCM length mismatch: glint={len(fa)}, "
+                         f"ffmpeg={len(fb)} samples")
+    if not np.isfinite(fa).all() or not np.isfinite(fb).all():
+        raise ValueError("Decoder returned non-finite PCM")
+    den = float(np.dot(fb, fb))
+    if den <= 0:
+        raise ValueError("Reference decoder returned only silence")
+    num = float(np.sum((fa - fb) ** 2))
+    return 10 * math.log10(den / max(num, 1e-30)), \
+        r.stdout.decode().strip()
 
 
 def main():
@@ -215,14 +210,15 @@ def main():
             try:
                 run(enc_cmd + [wav, mp3])
             except subprocess.CalledProcessError as e:
-                print(f"SKIP {name}: encoder failed "
+                print(f"FAIL {name}: encoder failed "
                       f"({e.stderr.decode()[:80]})")
+                failures += 1
                 continue
             try:
                 snr, stats = snr_vs_ffmpeg(dec_bin, mp3, tmp)
-            except subprocess.CalledProcessError as e:
+            except (subprocess.CalledProcessError, ValueError) as e:
                 print(f"FAIL {name}: decoder crashed/errored: "
-                      f"{(e.stdout or b'').decode()[:100]}")
+                      f"{str(e)[:160]}")
                 failures += 1
                 continue
             # ffmpeg is the hard oracle. Apple CoreAudio is a secondary
@@ -256,9 +252,9 @@ def main():
             run([sys.executable, gen, mp3] + gen_args)
             try:
                 snr, stats = snr_vs_ffmpeg(dec_bin, mp3, tmp)
-            except subprocess.CalledProcessError as e:
+            except (subprocess.CalledProcessError, ValueError) as e:
                 print(f"FAIL {name}: decoder errored: "
-                      f"{(e.stdout or b'').decode()[:80]}")
+                      f"{str(e)[:160]}")
                 failures += 1
                 continue
             ok = snr >= 100

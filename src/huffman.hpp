@@ -19,9 +19,10 @@ struct HuffRegions {
     int region1_count;   // scalefactor bands in region 1
     int table_select[3]; // Huffman table for each big-values sub-region
     int count1table;     // 0 = table A (32), 1 = table B (33)
-    // Window-switching layout (block_type != 0): the decoder hardwires
-    // region0_end = 36 and region1_end = big_values*2 (there is no region2
-    // and no region count fields in that side-info format). Encode/count
+    // Window-switching layout (block_type != 0): region0_end is implicit
+    // and depends on sample rate and block type; region1_end is big_values*2.
+    // There is no region2 or region count fields in that side-info format.
+    // Encode/count
     // MUST use the same boundaries or every coefficient past the long-sfb
     // boundary is silently dropped while the decoder keeps reading.
     int window_switching;
@@ -55,8 +56,9 @@ HuffRegions huffman_determine_regions(const int16_t* ix, int sr_index);
 
 // Determine regions for a window-switching granule (block types 1/2/3).
 // These have no region counts in the side info; the decoder hardwires
-// region0_end (36 for short blocks; 36 MPEG-1 / 54 LSF for start/stop) and
-// only two big-value sub-regions, so they need a different region layout
+// region0_end (36/54 for short/start-stop at LSF rates, 72/108 at 8 kHz;
+// MPEG-1 always uses 36) and only two big-value sub-regions, so they need
+// a different region layout
 // than long blocks. The gain search and the final encode MUST use the same
 // layout, otherwise the stored part2_3_length will not match the bits
 // actually written. block_type distinguishes short (2) from start/stop.
