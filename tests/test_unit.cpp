@@ -14,6 +14,7 @@
 #include "huffman.hpp"
 #include "bitstream.hpp"
 #include "fixedpoint.hpp"
+#include "opus_ogg.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -1116,6 +1117,51 @@ static void test_mp3_take_length() {
     }
 }
 
+static void test_codec_timing() {
+    std::printf("[codec timing] whole-file lengths and Ogg page boundaries...\n");
+    auto roundtrip = [](int format, int n, int ch, int vbr, int expected) {
+        std::vector<float> pcm((size_t)n * ch, 0.0f);
+        pcm[(n - 1) * ch] = 0.5f;
+        int size = 0, rate = 0, channels = 0, frames = 0;
+        uint8_t* data = glint_encode_audio(pcm.data(), n, ch, 48000, format,
+                                           128, vbr, GLINT_QUALITY_NORMAL, &size);
+        CHECK(data && size > 0, "timing: encode");
+        if (!data) return;
+        float* back = glint_decode_audio(data, size, &rate, &channels, &frames);
+        CHECK(back && rate == 48000 && channels == ch, "timing: decode");
+        if (frames != expected)
+            std::printf("  codec %d n=%d got %d expected %d\n", format, n, frames, expected);
+        CHECK(frames == expected, "timing: decoded frame count");
+        glint_free(back);
+        glint_free(data);
+    };
+    roundtrip(GLINT_ENC_MP3, 48000, 1, -1, 48000);
+#ifndef GLINT_NO_AAC
+    roundtrip(GLINT_ENC_AAC, 48000, 1, -1, 2048 + 47 * 1024);
+#endif
+    for (int n : {1, 120, 840, 841, 959, 960, 961, 1471, 48000}) {
+        roundtrip(GLINT_ENC_OPUS, n, 1, -1, n);
+        roundtrip(GLINT_ENC_OPUS, n, 2, 4, n);
+    }
+
+    glint::opus::OggOpusWriter writer;
+    writer.begin(1, 120, 48000);
+    const uint8_t packet[] = {0xf8, 0xff, 0xfe};
+    writer.add_packet(packet, sizeof(packet), 960);
+    auto file = writer.drain();
+    writer.add_packet(packet, sizeof(packet), 960);
+    auto page = writer.drain();
+    CHECK(page.size() >= 27 && page[18] == 2 && page[6] == 0xc0 && page[7] == 3,
+          "Ogg first audio page has granule 960 and sequence 2");
+    file.insert(file.end(), page.begin(), page.end());
+    const auto& last = writer.finish(960);
+    CHECK(last.size() >= 27 && last[18] == 3 && last[5] == 4, "Ogg EOS sequence");
+    file.insert(file.end(), last.begin(), last.end());
+    glint::opus::OggOpusReader reader;
+    CHECK(reader.parse(file.data(), file.size()) == 0 && reader.packet_count() == 2
+          && reader.total_samples() == 960, "drained Ogg pages preserve audible length");
+}
+
 // Issue #2 item 2: CBR output carried no Info/LAME tag, so a player had
 // nothing to trim with and showed the raw frame time. A CBR file must now
 // start with a tag frame a player recognises, and it must describe the file:
@@ -1619,6 +1665,7 @@ int main() {
     test_opus_c_api_roundtrip();
     test_mp3_tag_pair_family();
     test_mp3_take_length();
+    test_codec_timing();
     test_mp3_cbr_tag_present();
     test_mp3_non_finite_input();
     test_mp3_decoder_api();

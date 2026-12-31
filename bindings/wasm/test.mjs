@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { encodeAudio, decodeAudio, decodeVorbis, decodeFlac, FORMAT } from './glint_codec.mjs';
+import { loadGlint, encodeAudio, decodeAudio, decodeVorbis, decodeFlac, FORMAT } from './glint_codec.mjs';
 const SR = 44100, CH = 2, secs = 1;
 const frames = SR * secs;
 const pcm = new Float32Array(frames * CH);
@@ -11,6 +11,7 @@ function rms(a){ let x=0; for(let i=0;i<a.length;i++) x+=a[i]*a[i]; return Math.
 const magic = (b) => Array.from(b.slice(0,4)).map(x=>x.toString(16).padStart(2,'0')).join(' ');
 const srcRms = rms(pcm);
 for (const [name, fmt] of [['MP3',FORMAT.MP3],['AAC',FORMAT.AAC],['Opus',FORMAT.OPUS]]) {
+  if (fmt === FORMAT.AAC && !(await loadGlint())._glint_has_aac()) continue;
   const enc = await encodeAudio(pcm, CH, SR, fmt, { bitrateKbps: 192 });
   const dec = await decodeAudio(enc);
   const decRms = rms(dec.pcm);

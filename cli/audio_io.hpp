@@ -6,6 +6,7 @@
 
 #include <cctype>
 #include <cmath>
+#include <climits>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -16,7 +17,6 @@
 #include "flac_decoder.hpp"
 #include "opus_decoder.hpp"
 #include "opus_ms_decoder.hpp"
-#include "opus_celt_encoder.hpp"
 #include "opus_ogg.hpp"
 #include "resample.hpp"
 #include "wav_io.hpp"
@@ -343,29 +343,12 @@ inline std::vector<uint8_t> encode_opus(const Audio& a, int bitrate,
                                         bool vbr) {
     std::vector<uint8_t> out;
     if (a.sr != 48000 || a.ch < 1 || a.ch > 2) return out;
-    glint::opus::CeltEncoder enc;
-    enc.init(a.ch);
-    if (vbr) enc.set_vbr(bitrate);
-    glint::opus::OggOpusWriter w;
-    w.begin(a.ch, 120, 48000);  // pre-skip 120 (one CELT overlap)
-    const int frame = 960;  // 20 ms
-    uint8_t pkt[1500];
-    std::vector<float> buf(frame * a.ch);
-    long total = a.frames();
-    for (long p = 0; p < total; p += frame) {
-        int got = (int)std::min<long>(frame, total - p);
-        for (int i = 0; i < frame * a.ch; i++) buf[i] = 0;
-        for (int i = 0; i < got * a.ch; i++) buf[i] = a.pcm[p * a.ch + i];
-        int nb = vbr ? 1275 : bitrate * frame / 48000 / 8 - 1;
-        if (nb < 2) nb = 2;
-        if (nb > 1275) nb = 1275;
-        pkt[0] = static_cast<uint8_t>((31 << 3) | ((a.ch == 2) << 2));
-        int r = enc.encode_frame(buf.data(), frame, pkt + 1, nb);
-        if (r < 0) continue;
-        w.add_packet(pkt, 1 + r, frame);
-    }
-    const auto& bytes = w.finish();
-    out.assign(bytes.begin(), bytes.end());
+    if (a.pcm.size() / a.ch > INT_MAX) return out;
+    int len = 0;
+    uint8_t* bytes = glint_opus_encode_file(a.pcm.data(), static_cast<int>(a.frames()),
+                                            a.ch, bitrate, vbr, &len);
+    if (bytes) out.assign(bytes, bytes + len);
+    glint_free(bytes);
     return out;
 }
 

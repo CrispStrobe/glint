@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(glint VERSION 1.0.0 LANGUAGES CXX)
+project(glint VERSION 0.11.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,6 +93,15 @@ if(GLINT_AAC)
     )
 else()
     list(APPEND GLINT_SOURCES src/aac_disabled.cpp)
+endif()
+
+if(GLINT_WASM_MANIFEST)
+    if(NOT GLINT_AAC)
+        list(APPEND GLINT_SOURCES -DGLINT_NO_AAC)
+    endif()
+    string(REPLACE ";" "\n" manifest "${GLINT_SOURCES}")
+    file(WRITE "${CMAKE_BINARY_DIR}/wasm-sources" "${manifest}\n")
+    return()
 endif()
 
 # Static library

@@ -22,6 +22,7 @@ mkdir -p "$vendor/src" "$vendor/include"
 # the headers they include. src/ is flat (no subdirectories).
 cp "$repo_root"/src/*.cpp "$repo_root"/src/*.hpp "$vendor/src/"
 cp -R "$repo_root"/include/. "$vendor/include/"
+cp "$repo_root/NOTICE" "$vendor/"
 
 cpp=$(find "$vendor/src" -name '*.cpp' | wc -l | tr -d ' ')
 hpp=$(find "$vendor/src" -name '*.hpp' | wc -l | tr -d ' ')

@@ -1,18 +1,13 @@
 # glint
 
-A clean-room **MP3, AAC-LC, Opus, Ogg-Vorbis and FLAC codec suite** in C++17,
-MIT licensed: encoders and decoders for MP3/AAC/Opus, plus decoders for
-Ogg-Vorbis I and native FLAC. The name nods to integers (*g-lint*) and the
+A C++17 **MP3, AAC-LC, Opus, Ogg-Vorbis and FLAC codec suite** with
+encoders and decoders for MP3/AAC/Opus, plus decoders for Ogg-Vorbis I
+and native FLAC. The name nods to integers (*g-lint*) and the
 [Shine](https://github.com/toots/shine) encoder lineage.
 
-Both codecs are implemented from the ISO specs (11172-3 / 13818-3 for
-MP3, 13818-7 / 14496-3 for AAC) with no third-party encoder code
-referenced; the normative AAC tables are ISO data, extracted from two
-independent implementations and cross-checked bit-for-bit
-(`tools/gen_aac_tables.py`). To our knowledge glint is the only
-competitive-quality AAC-LC encoder under a plain OSI license — ffmpeg's
-native encoder is LGPL, FDK's license is not OSI-approved, and
-vo-aacenc (Apache-2.0) is unmaintained and last on quality.
+Glint's codec code is MIT licensed. The AAC lookup tables come from a
+pinned Apache-2.0 VisualOn revision. See the [regeneration guide](docs/AAC_TABLES.md)
+and [VisualOn notice and license](NOTICE).
 
 **Highlights** (all measured; experiment log in `PLAN.md`):
 
@@ -145,7 +140,7 @@ numbers; `--check tests/quality_baselines.json` is the regression gate.
 | | MP3 double | MP3 fixed | Shine | AAC double | AAC fixed | vo-aacenc |
 |---|---|---|---|---|---|---|
 | RAM | ~213 KB | **~64 KB** | ~96 KB | ~106 KB | **47.4 KB** | 48 KB |
-| License | MIT | MIT | LGPL | MIT | MIT | Apache-2.0 |
+| License | MIT | MIT | LGPL | MIT + Apache-2.0 | MIT + Apache-2.0 | Apache-2.0 |
 
 The `fixed` builds also make the `-q speed` hot paths fully integer
 (see Embedded below). The AAC fixed build trades ~1 dB NMR on stereo
@@ -362,8 +357,9 @@ ctest --test-dir build --output-on-failure
 `-DGLINT_AAC=OFF` leaves out the AAC encoder, decoder and tables, for products
 that decode AAC with the operating system's codec. The C ABI is unchanged:
 `glint_has_aac()` returns 0, AAC encoders and decoders cannot be created, and the
-whole-file functions refuse AAC. Releases carry both builds; the archives
-without AAC end in `-noaac`.
+whole-file functions refuse AAC. From v0.11.0 all published release binaries exclude AAC and end in `-noaac`.
+The checked-in WASM and its build script default to this profile. See
+[streaming and build profiles](bindings/wasm/README.md).
 
 Cross-compilation (Android NDK, iOS, aarch64 Linux) as usual via CMake
 toolchain files with `-DGLINT_MODE=fixed`; see `.github/workflows/` for
@@ -392,6 +388,9 @@ Retired roadmap items and every measured dead end live in `PLAN.md`.
 
 ## License
 
-MIT. The AAC and MP3 formats' remaining patent situations are the
+Include [LICENSE](LICENSE) when distributing Glint. For packages containing
+the AAC tables, including WebAssembly builds, also include [NOTICE](NOTICE).
+
+The AAC and MP3 formats' remaining patent situations are the
 user's responsibility to evaluate for their jurisdiction; see PLAN.md
 and the release notes for the project's understanding.

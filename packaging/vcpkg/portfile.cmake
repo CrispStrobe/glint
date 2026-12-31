@@ -25,4 +25,9 @@ file(INSTALL "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-rel/libglint.a"
 file(INSTALL "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}-dbg/libglint.a"
      DESTINATION "${CURRENT_PACKAGES_DIR}/debug/lib" OPTIONAL)
 
-vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")
+# Earlier releases predate the VisualOn table migration.
+set(glint_licenses "${SOURCE_PATH}/LICENSE")
+if(EXISTS "${SOURCE_PATH}/NOTICE")
+    list(APPEND glint_licenses "${SOURCE_PATH}/NOTICE")
+endif()
+vcpkg_install_copyright(FILE_LIST ${glint_licenses})

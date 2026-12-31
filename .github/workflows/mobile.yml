@@ -31,7 +31,7 @@ jobs:
             -DANDROID_ABI=${{ matrix.abi }} \
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DGLINT_MODE=fixed
+            -DGLINT_AAC=OFF -DGLINT_MODE=fixed
           cmake --build build -j$(nproc)
 
       - name: Verify artifacts
@@ -39,11 +39,16 @@ jobs:
           ls -la build/libglint.a build/libglint.so
           file build/libglint.so
 
+      - name: Include license
+        run: cp LICENSE OPUS-LICENSE build/
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: android-${{ matrix.abi }}
           path: |
+            build/LICENSE
+            build/OPUS-LICENSE
             build/libglint.a
             build/libglint.so
 
@@ -71,7 +76,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
             -DCMAKE_OSX_SYSROOT=$SDK_PATH \
             -DCMAKE_BUILD_TYPE=Release \
-            -DGLINT_MODE=fixed \
+            -DGLINT_AAC=OFF -DGLINT_MODE=fixed \
             -DCMAKE_C_FLAGS="-fembed-bitcode" \
             -DCMAKE_CXX_FLAGS="-fembed-bitcode" \
             -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO
@@ -83,8 +88,14 @@ jobs:
           file build/libglint.a
           lipo -info build/libglint.a
 
+      - name: Include license
+        run: cp LICENSE OPUS-LICENSE build/
+
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
           name: ios-${{ matrix.sdk }}-${{ matrix.arch }}
-          path: build/libglint.a
+          path: |
+            build/LICENSE
+            build/OPUS-LICENSE
+            build/libglint.a

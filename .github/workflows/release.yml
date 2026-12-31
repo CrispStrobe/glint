@@ -26,7 +26,7 @@ jobs:
             name: windows-x86_64
             artifact: glint_cli.exe
         # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
-        variant: ['', '-noaac']
+        variant: ['-noaac']
 
     name: Desktop ${{ matrix.platform.name }}${{ matrix.variant }}
     runs-on: ${{ matrix.platform.os }}
@@ -36,13 +36,14 @@ jobs:
 
       - name: Configure & build
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }}
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DGLINT_AAC=OFF
           cmake --build build --config Release -j
 
       - name: Package
         shell: bash
         run: |
           mkdir -p dist
+          cp LICENSE OPUS-LICENSE dist/
           if [ -f build/Release/${{ matrix.platform.artifact }} ]; then
             cp build/Release/${{ matrix.platform.artifact }} dist/
           else
@@ -69,7 +70,7 @@ jobs:
       matrix:
         abi: [arm64-v8a, armeabi-v7a, x86_64]
         # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
-        variant: ['', '-noaac']
+        variant: ['-noaac']
     steps:
       - uses: actions/checkout@v4
 
@@ -87,12 +88,13 @@ jobs:
             -DANDROID_PLATFORM=android-24 \
             -DCMAKE_BUILD_TYPE=Release \
             -DGLINT_MODE=fixed \
-            -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }}
+            -DGLINT_AAC=OFF
           cmake --build build -j$(nproc)
 
       - name: Package
         run: |
           mkdir -p dist
+          cp LICENSE OPUS-LICENSE dist/
           cp build/libglint.a build/libglint.so dist/ 2>/dev/null || cp build/libglint.a dist/
           cp include/glint/glint.h dist/
           tar czf glint-android-${{ matrix.abi }}${{ matrix.variant }}.tar.gz -C dist .
@@ -115,7 +117,7 @@ jobs:
           - sdk: iphonesimulator
             name: ios-simulator
         # The -noaac archives contain no AAC code (GLINT_AAC=OFF).
-        variant: ['', '-noaac']
+        variant: ['-noaac']
     steps:
       - uses: actions/checkout@v4
 
@@ -128,13 +130,14 @@ jobs:
             -DCMAKE_OSX_SYSROOT=$SDK_PATH \
             -DCMAKE_BUILD_TYPE=Release \
             -DGLINT_MODE=fixed \
-            -DGLINT_AAC=${{ matrix.variant == '' && 'ON' || 'OFF' }} \
+            -DGLINT_AAC=OFF \
             -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO
           cmake --build build --config Release -j
 
       - name: Package
         run: |
           mkdir -p dist
+          cp LICENSE OPUS-LICENSE dist/
           cp build/libglint.a dist/
           cp include/glint/glint.h dist/
           tar czf glint-${{ matrix.platform.name }}${{ matrix.variant }}.tar.gz -C dist .
@@ -145,8 +148,25 @@ jobs:
           name: glint-${{ matrix.platform.name }}${{ matrix.variant }}
           path: glint-${{ matrix.platform.name }}${{ matrix.variant }}.tar.gz
 
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          cd bindings/wasm
+          node test-stream.mjs OFF
+          cp ../../OPUS-LICENSE .
+          tar czf ../../glint-wasm-noaac.tar.gz glint.mjs glint.wasm glint_codec.mjs LICENSE OPUS-LICENSE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glint-wasm-noaac
+          path: glint-wasm-noaac.tar.gz
+
   release:
-    needs: [desktop, android, ios]
+    needs: [desktop, android, ios, wasm]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -156,5 +176,8 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/**/*
+          body: |
+            All published binaries exclude the AAC encoder, decoder and tables.
+            Includes gapless Ogg Opus and bounded WASM encoding. See docs/AAC_TABLES.md for source provenance.
+          files: artifacts/**/*-noaac.*
           generate_release_notes: true

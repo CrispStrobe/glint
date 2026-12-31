@@ -5,8 +5,7 @@ Builds libopus (static) in ~/code/glint-tools/ if not present, compiles
 tools/opus_ec_crosscheck.cpp twice (reference vs glint), runs both over an
 identical randomized op script, and requires BYTE-IDENTICAL stdout: encoded
 buffers (full-size and exact-size), per-op tell()/tell_frac() traces, and all
-decoded values. This is the wire-compatibility gate for PLAN § O0 — the same
-oracle pattern gen_aac_tables.py uses for the AAC tables.
+decoded values. This is the wire-compatibility gate for PLAN § O0.
 
 Usage: python3 tools/crosscheck_opus_ec.py
 """

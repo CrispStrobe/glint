@@ -4,7 +4,7 @@ version = "0.12.0"
 edition = "2021"
 rust-version = "1.70"
 description = "Raw FFI bindings to the glint audio codec suite (MP3, AAC-LC, Opus, Ogg-Vorbis, FLAC, WAV, resampling)"
-license = "MIT"
+license = "MIT AND Apache-2.0"
 repository = "https://github.com/CrispStrobe/glint"
 homepage = "https://github.com/CrispStrobe/glint"
 documentation = "https://docs.rs/glint-audio-sys"
@@ -25,6 +25,7 @@ include = [
     "vendor/include/**/*.h",
     "README.md",
     "LICENSE",
+    "vendor/NOTICE",
 ]
 
 [build-dependencies]

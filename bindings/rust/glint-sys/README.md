@@ -21,4 +21,6 @@ together from one repository.
 
 ## License
 
-MIT. See `LICENSE`.
+Glint code is MIT licensed. See `LICENSE`. The bundled AAC tables use
+Apache-2.0. See `vendor/NOTICE` in the packaged crate or the repository's
+root `NOTICE` for the attribution, changes and license terms.

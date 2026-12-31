@@ -6,6 +6,19 @@ on:
   pull_request:
 
 jobs:
+  aac-tables:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test AAC validation and C++ output
+        run: python3 -B tools/test_gen_aac_tables.py
+      - name: Reproduce AAC header and VisualOn notice
+        run: |
+          python3 -B tools/gen_aac_tables.py --fetch --check
+          cmp NOTICE src/NOTICE
+          cmp OPUS-LICENSE src/OPUS-LICENSE
+          node bindings/wasm/test-stream.mjs OFF
+
   build-test:
     strategy:
       fail-fast: false
@@ -77,7 +90,9 @@ jobs:
       # uncommitted changes.
       - name: Verify the packaged crate builds standalone
         working-directory: bindings/rust/glint-sys
-        run: cargo package --allow-dirty
+        run: |
+          cargo package --allow-dirty --list | grep -Fx vendor/NOTICE
+          cargo package --allow-dirty
 
   # Windows is built only in the release workflow, so MSVC-only breakers
   # (M_PI without _USE_MATH_DEFINES, POSIX strcasecmp, ...) used to surface
